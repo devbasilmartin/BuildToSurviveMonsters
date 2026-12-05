@@ -110,3 +110,69 @@ public class VoxelWorldTests
         Assert.False(hit);
     }
 }
+
+public class VoxelWorldChunkDirtyTests
+{
+    const byte Stone = 2;
+
+    static VoxelWorld CleanWorld()
+    {
+        var world = new VoxelWorld(3, 1, 3);
+        for (int cz = 0; cz < 3; cz++)
+        for (int cx = 0; cx < 3; cx++)
+            world.MarkChunkClean(cx, 0, cz);
+        return world;
+    }
+
+    static int DirtyCount(VoxelWorld w)
+    {
+        int n = 0;
+        for (int cz = 0; cz < w.ChunksZ; cz++)
+        for (int cy = 0; cy < w.ChunksY; cy++)
+        for (int cx = 0; cx < w.ChunksX; cx++)
+            if (w.IsChunkDirty(cx, cy, cz)) n++;
+        return n;
+    }
+
+    [Fact]
+    public void New_world_starts_with_every_chunk_dirty()
+    {
+        Assert.Equal(9, DirtyCount(new VoxelWorld(3, 1, 3)));
+    }
+
+    [Fact]
+    public void Changing_an_inner_block_dirties_only_its_chunk()
+    {
+        var world = CleanWorld();
+
+        world.SetVoxel(24, 5, 24, Stone);   // middle of chunk (1,0,1)
+
+        Assert.Equal(1, DirtyCount(world));
+        Assert.True(world.IsChunkDirty(1, 0, 1));
+    }
+
+    [Fact]
+    public void Changing_a_border_block_also_dirties_the_neighbour_chunk()
+    {
+        var world = CleanWorld();
+
+        world.SetVoxel(16, 5, 31, Stone);   // chunk (1,0,1), on its -X and +Z edges
+
+        Assert.Equal(3, DirtyCount(world));
+        Assert.True(world.IsChunkDirty(1, 0, 1));
+        Assert.True(world.IsChunkDirty(0, 0, 1));
+        Assert.True(world.IsChunkDirty(1, 0, 2));
+    }
+
+    [Fact]
+    public void Setting_the_same_block_again_does_not_dirty_anything()
+    {
+        var world = new VoxelWorld(1, 1, 1);
+        world.SetVoxel(3, 3, 3, Stone);
+        world.MarkChunkClean(0, 0, 0);
+
+        world.SetVoxel(3, 3, 3, Stone);
+
+        Assert.False(world.IsChunkDirty(0, 0, 0));
+    }
+}
