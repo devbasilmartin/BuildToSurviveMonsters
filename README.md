@@ -9,7 +9,13 @@ A 3D voxel zombie-survival base-builder I'm making with my nephew. Gather and bu
 
 It's written in **C# on .NET 8** with [Raylib-cs](https://github.com/ChrisDill/Raylib-cs), a thin binding over the raylib C library. There's no game engine: the world storage, raycasting, AI, crafting and UI are all hand-written.
 
-<!-- MEDIA -->
+| Day: gather and build | Night: the wave arrives |
+| --- | --- |
+| ![Daytime: a voxel world with trees, a pond, and the hotbar and survival meters](docs/media/day.png) | ![Night 1: a zombie closes in while the HUD shows the night timer and zombie count](docs/media/night.png) |
+
+![The in-game help screen listing how to play and all the controls](docs/media/help.png)
+
+<!-- GIF: add docs/media/gameplay.gif here (issue #2) -->
 
 ## Play it
 
