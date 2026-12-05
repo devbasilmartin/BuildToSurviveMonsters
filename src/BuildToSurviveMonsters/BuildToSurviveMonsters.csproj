@@ -6,6 +6,6 @@
     <Optimize>true</Optimize>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Raylib-cs" Version="6.*" />
+    <PackageReference Include="Raylib-cs" Version="6.1.1" />
   </ItemGroup>
 </Project>
