@@ -6,6 +6,7 @@ using static Raylib_cs.Raylib;
 public class Game
 {
     VoxelWorld    _world    = null!;
+    ChunkRenderer? _worldRenderer;
     Player        _player   = null!;
     DayNightCycle _dnc      = null!;
     WaveSpawner   _waves    = null!;
@@ -144,6 +145,8 @@ public class Game
         // World
         _world = new VoxelWorld(chunksX: 12, chunksY: 2, chunksZ: 12);
         WorldGenerator.Generate(_world, seed: Environment.TickCount);
+        _worldRenderer?.Dispose();   // restart: free the previous world's GPU meshes
+        _worldRenderer = new ChunkRenderer(_world);
 
         // Find spawn — stand on surface at world center
         int cx = _world.SizeX / 2, cz = _world.SizeZ / 2;
@@ -1248,7 +1251,7 @@ public class Game
         BeginMode3D(_camera);
 
         float drawDist = _fogNight ? 15f : _blackoutNight ? 12f : 40f;
-        _world.Draw(_player.EyePos, drawDist);
+        _worldRenderer!.Draw(_player.EyePos, drawDist);
         _waves.Draw();
 
         // Viewmodel
