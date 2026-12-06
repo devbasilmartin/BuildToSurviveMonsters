@@ -45,7 +45,7 @@ public class Game
     Vector3Int _openChestPos;
     int     _chestPanel            = 0;   // 0=chest contents, 1=player inventory
     int     _chestCursor           = 0;
-    readonly System.Collections.Generic.Dictionary<Vector3Int, System.Collections.Generic.Dictionary<byte, int>> _chestContents = new();
+    readonly ChestStorage _chests = new();
     float   _shakeTimer            = 0f;
     float   _shakeIntensity        = 0f;
     int     _meleeCombo            = 0;
@@ -108,37 +108,6 @@ public class Game
 
     struct Bullet { public Vector3 Pos; public Vector3 Dir; public float Life; }
     readonly System.Collections.Generic.List<Bullet> _bullets = new();
-
-    // ── Crafting recipes ─────────────────────────────────────────────
-    // OutputId -1 = ammo (special). Cost = (blockId, count) pairs.
-    record struct Ingredient(byte Id, int Amt);
-    record struct Recipe(string Name, int OutputId, int OutputCount, Ingredient[] Cost, int RequiredLevel = 0);
-
-    static readonly Recipe[] Recipes =
-    {
-        new("Ammo ×10",       -1, 10, new[]{ new Ingredient(3,1), new Ingredient(8,2) }),  // 1 wood + 2 iron
-        new("Quiver ×20",     -1, 20, new[]{ new Ingredient(3,2), new Ingredient(8,1) }),  // 2 wood + 1 iron  (better rate)
-        new("Bandage",        -5,  1, new[]{ new Ingredient(11,3) }),                       // 3 food → heal 25 HP
-        new("Wood Club",      253,  1, new[]{ new Ingredient(3,3) }),                        // 3 wood
-        new("Stone Sword",    254,  1, new[]{ new Ingredient(3,1), new Ingredient(2,3) }),  // 1 wood + 3 stone
-        new("Wood Armor",      -2,  1, new[]{ new Ingredient(3,5) }),                         // 5 wood
-        new("Stone Armor",     -3,  1, new[]{ new Ingredient(2,4), new Ingredient(3,2) },  RequiredLevel:1),
-        new("Iron Sword",     252,  1, new[]{ new Ingredient(3,2), new Ingredient(8,5) },  RequiredLevel:2),
-        new("Iron Armor",      -4,  1, new[]{ new Ingredient(8,6) },                        RequiredLevel:3),
-        new("Stone Hatchet",  249,  1, new[]{ new Ingredient(2,2), new Ingredient(3,2) }),
-        new("Iron Pickaxe",   250,  1, new[]{ new Ingredient(8,3), new Ingredient(3,2) },  RequiredLevel:2),
-        new("Healing Amulet",  -8,  1, new[]{ new Ingredient(8,3), new Ingredient(2,2) },  RequiredLevel:3),
-        new("Explosive",       -9,  1, new[]{ new Ingredient(8,2), new Ingredient(3,3) },  RequiredLevel:4),
-        new("Steel Sword",    248,  1, new[]{ new Ingredient(8,2), new Ingredient(2,3) },  RequiredLevel:5),
-        new("Large Medpack",  -10,  1, new[]{ new Ingredient(11,5) }),                       // 5 food → +75 HP
-        new("Iron Ration",    -11,  1, new[]{ new Ingredient(3,3), new Ingredient(8,1) }),  // 3 wood + 1 iron → bulk restore
-        new("Turret Upgrade",   -12,  1, new[]{ new Ingredient(8,3), new Ingredient(2,3) },  RequiredLevel:3),
-        new("Health Gem",       -13,  1, new[]{ new Ingredient(8,5), new Ingredient(2,2) },  RequiredLevel:4), // 5 iron + 2 stone -> +25 MaxHP
-        new("Berserker Ring",   -14,  1, new[]{ new Ingredient(8,3), new Ingredient(3,3) },  RequiredLevel:3),
-        new("Antidote",         -15,  1, new[]{ new Ingredient(11,2), new Ingredient(8,1) }),                   // 2 food + 1 iron → cure poison
-        new("Bone Broth",       -16,  1, new[]{ new Ingredient(11,4) }),                                        // 4 food → bulk hunger+thirst+HP
-        new("Shadow Blade",     247,  1, new[]{ new Ingredient(8,4), new Ingredient(2,2) }, RequiredLevel:6),  // 4 iron + 2 stone → ultimate melee
-    };
 
     public void Init()
     {
@@ -322,19 +291,16 @@ public class Game
             _nightCleared     = true;
             _clearBannerTimer = 4f;
             _player.Ammo += 15;
-            _player.Inventory.TryGetValue(11, out int cf);
-            _player.Inventory[11] = cf + 3;
+            _player.Inventory.Add(11, 3);
         }
         if (_clearBannerTimer > 0) _clearBannerTimer -= dt;
 
         // F = eat food (bonus heal when eating at 90+ hunger — overfed; 5 rapid eats = gorge buff)
         if (IsKeyPressed(KeyboardKey.F))
         {
-            _player.Inventory.TryGetValue(11, out int food);
-            if (food > 0)
+            if (_player.Inventory.TryTake(11, 1))
             {
                 bool overfed = _player.Hunger >= 90f;
-                _player.Inventory[11] = food - 1;
                 _player.Hunger = Math.Min(100f, _player.Hunger + 45f);
                 _player.Thirst = Math.Min(100f, _player.Thirst + 20f);
                 if (overfed)
@@ -422,13 +388,13 @@ public class Game
             const int Visible = 10;
             if (IsKeyPressed(KeyboardKey.Up))
             {
-                _selectedRecipe = (_selectedRecipe - 1 + Recipes.Length) % Recipes.Length;
+                _selectedRecipe = (_selectedRecipe - 1 + Crafting.Recipes.Length) % Crafting.Recipes.Length;
                 if (_selectedRecipe < _recipeScrollOffset) _recipeScrollOffset = _selectedRecipe;
                 if (_selectedRecipe >= _recipeScrollOffset + Visible) _recipeScrollOffset = _selectedRecipe - Visible + 1;
             }
             if (IsKeyPressed(KeyboardKey.Down))
             {
-                _selectedRecipe = (_selectedRecipe + 1) % Recipes.Length;
+                _selectedRecipe = (_selectedRecipe + 1) % Crafting.Recipes.Length;
                 if (_selectedRecipe < _recipeScrollOffset) _recipeScrollOffset = _selectedRecipe;
                 if (_selectedRecipe >= _recipeScrollOffset + Visible) _recipeScrollOffset = _selectedRecipe - Visible + 1;
             }
@@ -439,7 +405,7 @@ public class Game
                 if (IsKeyPressed(KeyboardKey.One + i))
                 {
                     int absIdx = _recipeScrollOffset + i;
-                    if (absIdx < Recipes.Length) { _selectedRecipe = absIdx; TryCraft(absIdx); }
+                    if (absIdx < Crafting.Recipes.Length) { _selectedRecipe = absIdx; TryCraft(absIdx); }
                 }
             }
             return;
@@ -764,14 +730,13 @@ public class Game
         {
             _gigantKilled = true;
             _player.Ammo += 10;
-            _player.Inventory.TryGetValue(8,  out int gi); _player.Inventory[8]  = gi + 10;
-            _player.Inventory.TryGetValue(11, out int gf); _player.Inventory[11] = gf + 10;
+            _player.Inventory.Add(8, 10);
+            _player.Inventory.Add(11, 10);
         }
         else if (z.IsBoss)
         {
             _player.Ammo += 5;
-            _player.Inventory.TryGetValue(8, out int iron);
-            _player.Inventory[8] = iron + 5;
+            _player.Inventory.Add(8, 5);
         }
         _player.XP += z.XPReward;
         CheckLevelUp();
@@ -781,13 +746,11 @@ public class Game
         {
             if (_rng.Next(2) == 0)
             {
-                _player.Inventory.TryGetValue(8, out int curI);
-                _player.Inventory[8] = curI + _rng.Next(1, 3);
+                _player.Inventory.Add(8, _rng.Next(1, 3));
             }
             else
             {
-                _player.Inventory.TryGetValue(11, out int curF);
-                _player.Inventory[11] = curF + 1;
+                _player.Inventory.Add(11, 1);
             }
         }
     }
@@ -958,168 +921,60 @@ public class Game
         return null;
     }
 
-    System.Collections.Generic.List<(byte id, int count)> GetChestItems()
-    {
-        if (!_chestContents.TryGetValue(_openChestPos, out var c))
-            return new();
-        var list = new System.Collections.Generic.List<(byte id, int count)>();
-        foreach (var kv in c) if (kv.Value > 0) list.Add((kv.Key, kv.Value));
-        list.Sort((a, b) => a.id - b.id);
-        return list;
-    }
+    System.Collections.Generic.List<(byte id, int count)> GetChestItems() =>
+        _chests.At(_openChestPos).SortedItems();
 
-    System.Collections.Generic.List<(byte id, int count)> GetPlayerItems()
-    {
-        var list = new System.Collections.Generic.List<(byte id, int count)>();
-        foreach (var kv in _player.Inventory)
-            if (kv.Value > 0) list.Add((kv.Key, kv.Value));
-        list.Sort((a, b) => a.id - b.id);
-        return list;
-    }
+    System.Collections.Generic.List<(byte id, int count)> GetPlayerItems() =>
+        _player.Inventory.SortedItems();
 
+    // Moves the selected stack between the open chest and the player's pack.
     void TransferItem()
     {
-        if (!_chestContents.ContainsKey(_openChestPos))
-            _chestContents[_openChestPos] = new();
-        var chest = _chestContents[_openChestPos];
+        var chest = _chests.At(_openChestPos);
+        bool fromChest = _chestPanel == 0;
+        var items = fromChest ? GetChestItems() : GetPlayerItems();
+        if (items.Count == 0 || _chestCursor >= items.Count) return;
 
-        if (_chestPanel == 0) // take full stack from chest → player
-        {
-            var items = GetChestItems();
-            if (items.Count == 0 || _chestCursor >= items.Count) return;
-            var (id, count) = items[_chestCursor];
-            chest.Remove(id);
-            _player.Inventory.TryGetValue(id, out int have);
-            _player.Inventory[id] = have + count;
-            _chestCursor = Math.Min(_chestCursor, Math.Max(0, GetChestItems().Count - 1));
-        }
-        else // deposit full stack from player → chest
-        {
-            var items = GetPlayerItems();
-            if (items.Count == 0 || _chestCursor >= items.Count) return;
-            var (id, count) = items[_chestCursor];
-            _player.Inventory[id] = 0;
-            chest.TryGetValue(id, out int have);
-            chest[id] = have + count;
-            _chestCursor = Math.Min(_chestCursor, Math.Max(0, GetPlayerItems().Count - 1));
-        }
+        byte id = items[_chestCursor].id;
+        if (fromChest) ChestStorage.MoveStack(chest, _player.Inventory, id);
+        else           ChestStorage.MoveStack(_player.Inventory, chest, id);
+
+        int left = (fromChest ? GetChestItems() : GetPlayerItems()).Count;
+        _chestCursor = Math.Min(_chestCursor, Math.Max(0, left - 1));
     }
 
     void OpenCrate(Vector3Int pos)
     {
         byte crateType = _world.GetVoxel(pos.X, pos.Y, pos.Z);
         _world.SetVoxel(pos.X, pos.Y, pos.Z, 0);
-        _player.Inventory.TryGetValue(11, out int curFood);
-        _player.Inventory.TryGetValue(8,  out int curIron);
 
         switch (crateType)
         {
             case 10: // Food Crate
-                _player.Inventory[11] = curFood + _rng.Next(4, 9);
+                _player.Inventory.Add(11, _rng.Next(4, 9));
                 break;
             case 14: // Ammo Crate
                 _player.Ammo += _rng.Next(10, 21);
                 break;
             case 15: // Supply Crate
-                _player.Inventory[11] = curFood + _rng.Next(2, 5);
+                _player.Inventory.Add(11, _rng.Next(2, 5));
                 _player.Ammo += _rng.Next(5, 11);
-                _player.Inventory[8] = curIron + _rng.Next(1, 4);
+                _player.Inventory.Add(8, _rng.Next(1, 4));
                 break;
         }
     }
 
     void TryCraft(int index)
     {
-        var r = Recipes[index];
-        if (_player.Level < r.RequiredLevel) return; // level gate
-        foreach (var ing in r.Cost)
-        {
-            _player.Inventory.TryGetValue(ing.Id, out int have);
-            if (have < ing.Amt) return;
-        }
-        foreach (var ing in r.Cost)
-            _player.Inventory[ing.Id] -= ing.Amt;
-
+        var r = Crafting.Recipes[index];
+        if (!Crafting.TryCraft(r, _player)) return;
         _itemsCrafted++;
 
-        if (r.OutputId == -1)
-        {
-            _player.Ammo += r.OutputCount;
-        }
-        else if (r.OutputId == -2)
-        {
-            _player.ArmorTier = Math.Max(_player.ArmorTier, 1);
-        }
-        else if (r.OutputId == -3)
-        {
-            _player.ArmorTier = Math.Max(_player.ArmorTier, 2);
-        }
-        else if (r.OutputId == -4)
-        {
-            _player.ArmorTier = Math.Max(_player.ArmorTier, 3);
-        }
-        else if (r.OutputId == -5)
-        {
-            _player.HP = Math.Min(_player.MaxHP, _player.HP + 25);
-        }
-        else if (r.OutputId == -8)
-        {
-            _player.HealRate = Math.Min(1f, _player.HealRate + 0.1f); // caps at 1 HP/s
-        }
-        else if (r.OutputId == -9)
-        {
-            _player.Explosives++;
-        }
-        else if (r.OutputId == -10)
-        {
-            _player.HP = Math.Min(_player.MaxHP, _player.HP + 75);
-        }
-        else if (r.OutputId == -11)
-        {
-            _player.Hunger = Math.Min(100f, _player.Hunger + 80f);
-            _player.Thirst = Math.Min(100f, _player.Thirst + 50f);
-        }
-        else if (r.OutputId == -12)
-        {
+        // The two recipes whose effect lives outside the player
+        if (r.OutputId == Crafting.TurretUpgrade)
             _turretFireInterval = Math.Max(0.5f, _turretFireInterval - 0.5f);
-        }
-        else if (r.OutputId == -13)
-        {
-            _player.MaxHP += 25;
-            _player.HP = Math.Min(_player.HP + 25, _player.MaxHP);
-        }
-        else if (r.OutputId == -14)
-        {
-            _player.MeleeDamageMultiplier = Math.Min(3f, _player.MeleeDamageMultiplier + 0.5f);
-        }
-        else if (r.OutputId == -15)
-        {
-            _player.PoisonTimer = 0f; // instant antidote
+        else if (r.OutputId == Crafting.Antidote)
             _poisonAccum = 0f;
-        }
-        else if (r.OutputId == -16)
-        {
-            _player.Hunger = Math.Min(100f, _player.Hunger + 40f);
-            _player.Thirst = Math.Min(100f, _player.Thirst + 40f);
-            _player.HP     = Math.Min(_player.MaxHP, _player.HP + 10);
-        }
-        else if (r.OutputId >= 247)
-        {
-            // Weapon/tool — put in first empty hotbar slot
-            for (int s = 0; s < _player.HotbarBlocks.Length; s++)
-            {
-                if (_player.HotbarBlocks[s].blockId == 0)
-                {
-                    _player.HotbarBlocks[s] = ((byte)r.OutputId, 1);
-                    break;
-                }
-            }
-        }
-        else
-        {
-            _player.Inventory.TryGetValue((byte)r.OutputId, out int cur);
-            _player.Inventory[(byte)r.OutputId] = cur + r.OutputCount;
-        }
     }
 
     void UpdateLightning(float dt)
@@ -1198,7 +1053,7 @@ public class Game
         _eatWindow                = 0f;
         _eatBurst                 = 0;
         _chestOpen                = false;
-        _chestContents.Clear();
+        _chests.Clear();
         _shakeTimer               = 0f;
         _meleeCombo               = 0;
         _maxComboNight            = 0;
@@ -1618,10 +1473,9 @@ public class Game
         // Inventory
         DrawText("Resources:", 10, 10, 16, Color.White);
         int row = 0;
-        foreach (var kv in _player.Inventory)
+        foreach (var (id, count) in _player.Inventory.Items)
         {
-            if (kv.Value <= 0) continue;
-            string label = $"{Blocks.Get(kv.Key).Name}: {kv.Value}";
+            string label = $"{Blocks.Get(id).Name}: {count}";
             DrawText(label, 10, 30 + row * 18, 15, Color.LightGray);
             row++;
         }
@@ -2216,7 +2070,7 @@ public class Game
     {
         int sw = GetScreenWidth(), sh = GetScreenHeight();
         const int CraftVisible = 10;
-        int pw = 440, ph = 80 + Math.Min(CraftVisible, Recipes.Length) * 44;
+        int pw = 440, ph = 80 + Math.Min(CraftVisible, Crafting.Recipes.Length) * 44;
         int px = sw/2 - pw/2, py = sh/2 - ph/2;
 
         DrawRectangle(px, py, pw, ph, new Color((byte)20,(byte)15,(byte)10,(byte)230));
@@ -2225,10 +2079,10 @@ public class Game
             new Color((byte)220,(byte)160,(byte)60,(byte)255));
         DrawLine(px+10, py+38, px+pw-10, py+38, new Color((byte)100,(byte)70,(byte)30,(byte)255));
 
-        int end = Math.Min(_recipeScrollOffset + CraftVisible, Recipes.Length);
+        int end = Math.Min(_recipeScrollOffset + CraftVisible, Crafting.Recipes.Length);
         for (int i = _recipeScrollOffset; i < end; i++)
         {
-            var r   = Recipes[i];
+            var r   = Crafting.Recipes[i];
             int displayRow = i - _recipeScrollOffset;
             int ry   = py + 48 + displayRow * 44;
             bool locked = _player.Level < r.RequiredLevel;
@@ -2236,7 +2090,7 @@ public class Game
                 DrawRectangle(px+6, ry-4, pw-12, 42,
                     locked ? new Color((byte)60,(byte)15,(byte)15,(byte)160)
                            : new Color((byte)60,(byte)40,(byte)15,(byte)160));
-            bool can = !locked && CanAfford(r);
+            bool can = !locked && Crafting.CanAfford(r, _player.Inventory);
 
             Color nameCol = locked ? Color.DarkGray : (can ? Color.White : Color.Gray);
             string prefix = displayRow < 9 ? $"[{displayRow+1}]" : "[ ]";
@@ -2246,7 +2100,7 @@ public class Game
                 DrawText($"Requires Level {r.RequiredLevel}", px+32, ry+22, 13, Color.DarkGray);
             else
             {
-                string costStr = CostString(r);
+                string costStr = Crafting.CostString(r, _player.Inventory);
                 Color costCol  = can
                     ? new Color((byte)120,(byte)220,(byte)120,(byte)255)
                     : new Color((byte)200,(byte)80,(byte)80,(byte)255);
@@ -2254,8 +2108,8 @@ public class Game
             }
         }
 
-        string footer = Recipes.Length > CraftVisible
-            ? $"↑↓ Navigate ({_recipeScrollOffset+1}-{Math.Min(_recipeScrollOffset+CraftVisible, Recipes.Length)}/{Recipes.Length})   Enter Craft   ESC Close"
+        string footer = Crafting.Recipes.Length > CraftVisible
+            ? $"↑↓ Navigate ({_recipeScrollOffset+1}-{Math.Min(_recipeScrollOffset+CraftVisible, Crafting.Recipes.Length)}/{Crafting.Recipes.Length})   Enter Craft   ESC Close"
             : "↑↓ Navigate   Enter Craft   ESC Close";
         DrawText(footer, px+pw/2 - MeasureText(footer,11)/2, py+ph-22, 11, Color.DarkGray);
     }
@@ -2323,29 +2177,6 @@ public class Game
 
         const string Footer = "↑↓ Select   ←→ Switch Panel   Enter: Transfer All   E/ESC Close";
         DrawText(Footer, px + PW/2 - MeasureText(Footer, 11)/2, py+PH-28, 11, Color.DarkGray);
-    }
-
-    bool CanAfford(Recipe r)
-    {
-        foreach (var ing in r.Cost)
-        {
-            _player.Inventory.TryGetValue(ing.Id, out int have);
-            if (have < ing.Amt) return false;
-        }
-        return true;
-    }
-
-    string CostString(Recipe r)
-    {
-        var sb = new System.Text.StringBuilder("Costs: ");
-        for (int i = 0; i < r.Cost.Length; i++)
-        {
-            var ing = r.Cost[i];
-            _player.Inventory.TryGetValue(ing.Id, out int have);
-            sb.Append($"{have}/{ing.Amt} {Blocks.Get(ing.Id).Name}");
-            if (i < r.Cost.Length - 1) sb.Append("  +  ");
-        }
-        return sb.ToString();
     }
 
     static string TimeStr(float secs)
