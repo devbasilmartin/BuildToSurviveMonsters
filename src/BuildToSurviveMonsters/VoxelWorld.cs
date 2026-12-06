@@ -1,9 +1,8 @@
 using System;
 using System.Numerics;
-using Raylib_cs;
-using static Raylib_cs.Raylib;
 
-// Owns voxel data. Rendering is via DrawCube — simple but fast enough for a small world.
+// Owns voxel data and remembers which 16×16×16 chunks changed since they were last
+// meshed. Drawing lives in ChunkRenderer, so this class has no Raylib calls.
 public class VoxelWorld
 {
     public const int ChunkSize = 16;
@@ -14,6 +13,9 @@ public class VoxelWorld
     // Flat byte array: id = voxels[x + y*SizeX + z*SizeX*SizeY]
     readonly byte[] _voxels;
 
+    // One flag per chunk: true when its mesh needs rebuilding.
+    readonly bool[] _chunkDirty;
+
     public int GlobalBlockHPBonus = 0;
 
     public VoxelWorld(int chunksX = 8, int chunksY = 2, int chunksZ = 8)
@@ -23,6 +25,8 @@ public class VoxelWorld
         SizeY = chunksY * ChunkSize;
         SizeZ = chunksZ * ChunkSize;
         _voxels = new byte[SizeX * SizeY * SizeZ];
+        _chunkDirty = new bool[ChunksX * ChunksY * ChunksZ];
+        Array.Fill(_chunkDirty, true);
     }
 
     // ── Data API ─────────────────────────────────────────────────────────────
@@ -36,8 +40,33 @@ public class VoxelWorld
     public void SetVoxel(int x, int y, int z, byte id)
     {
         if (!InBounds(x, y, z)) return;
-        _voxels[Idx(x, y, z)] = id;
+        int i = Idx(x, y, z);
+        if (_voxels[i] == id) return;
+        _voxels[i] = id;
+
+        // A block on a chunk edge also changes which faces the neighbour chunk shows.
+        const int N = ChunkSize;
+        int cx = x / N, cy = y / N, cz = z / N;
+        MarkChunkDirty(cx, cy, cz);
+        if (x % N == 0)     MarkChunkDirty(cx - 1, cy, cz);
+        if (x % N == N - 1) MarkChunkDirty(cx + 1, cy, cz);
+        if (y % N == 0)     MarkChunkDirty(cx, cy - 1, cz);
+        if (y % N == N - 1) MarkChunkDirty(cx, cy + 1, cz);
+        if (z % N == 0)     MarkChunkDirty(cx, cy, cz - 1);
+        if (z % N == N - 1) MarkChunkDirty(cx, cy, cz + 1);
     }
+
+    public bool IsChunkDirty(int cx, int cy, int cz) => _chunkDirty[ChunkIdx(cx, cy, cz)];
+
+    public void MarkChunkClean(int cx, int cy, int cz) => _chunkDirty[ChunkIdx(cx, cy, cz)] = false;
+
+    void MarkChunkDirty(int cx, int cy, int cz)
+    {
+        if (cx < 0 || cx >= ChunksX || cy < 0 || cy >= ChunksY || cz < 0 || cz >= ChunksZ) return;
+        _chunkDirty[ChunkIdx(cx, cy, cz)] = true;
+    }
+
+    int ChunkIdx(int cx, int cy, int cz) => cx + cy * ChunksX + cz * ChunksX * ChunksY;
 
     public bool IsSolid(int x, int y, int z) => Blocks.IsSolid(GetVoxel(x, y, z));
 
@@ -54,39 +83,6 @@ public class VoxelWorld
 
     public Vector3 VoxelCenter(int x, int y, int z) =>
         new(x + 0.5f, y + 0.5f, z + 0.5f);
-
-    // ── Rendering ─────────────────────────────────────────────────────────────
-    // DrawCube per solid voxel. Simple, correct, fast enough for a small world.
-
-    public void Draw(Vector3 viewPos, float viewDist = 40f)
-    {
-        int x0 = Math.Max(0,       (int)(viewPos.X - viewDist));
-        int x1 = Math.Min(SizeX-1, (int)(viewPos.X + viewDist));
-        int y0 = Math.Max(0,       (int)(viewPos.Y - viewDist));
-        int y1 = Math.Min(SizeY-1, (int)(viewPos.Y + viewDist));
-        int z0 = Math.Max(0,       (int)(viewPos.Z - viewDist));
-        int z1 = Math.Min(SizeZ-1, (int)(viewPos.Z + viewDist));
-
-        for (int z = z0; z <= z1; z++)
-        for (int y = y0; y <= y1; y++)
-        for (int x = x0; x <= x1; x++)
-        {
-            byte id = GetVoxel(x, y, z);
-            if (id == 0) continue;
-
-            // Skip faces that are fully buried (tiny perf win)
-            bool exposed =
-                !IsSolid(x+1,y,z) || !IsSolid(x-1,y,z) ||
-                !IsSolid(x,y+1,z) || !IsSolid(x,y-1,z) ||
-                !IsSolid(x,y,z+1) || !IsSolid(x,y,z-1);
-            if (!exposed) continue;
-
-            var def = Blocks.Get(id);
-            DrawCube(new Vector3(x + 0.5f, y + 0.5f, z + 0.5f), 1f, 1f, 1f, def.Color);
-            DrawCubeWires(new Vector3(x + 0.5f, y + 0.5f, z + 0.5f), 1.001f, 1.001f, 1.001f,
-                new Color(0, 0, 0, 40));
-        }
-    }
 
     // ── DDA Voxel Raycast (Amanatides & Woo) ─────────────────────────────────
 
