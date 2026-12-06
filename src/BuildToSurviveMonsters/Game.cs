@@ -5,6 +5,9 @@ using static Raylib_cs.Raylib;
 
 public partial class Game
 {
+    readonly GameAudio _audio = new();
+    public void Shutdown() => _audio.Dispose();
+
     VoxelWorld    _world    = null!;
     ChunkRenderer? _worldRenderer;
     Player        _player   = null!;
@@ -141,6 +144,7 @@ public partial class Game
         // Day/night
         _dnc = new DayNightCycle();
         _dnc.OnNightStart += () => {
+            _audio.Play(SoundId.ZombieGroan);
             _nightCleared     = false;
             _nightStartDelay  = 2f;
             _fogNight         = _rng.Next(10) < 3;
@@ -595,6 +599,7 @@ public partial class Game
 
         _explosionPos   = target;
         _explosionTimer = 0.5f;
+        _audio.Play(SoundId.Explosion);
 
         // Destroy nearby natural voxels (not walls, fixtures, or water)
         var ep = VoxelWorld.WorldToVoxel(target);
@@ -627,6 +632,7 @@ public partial class Game
     {
         _explosionPos   = pos + new Vector3(0, 0.7f, 0);
         _explosionTimer = 0.5f;
+        _audio.Play(SoundId.Explosion);
 
         const float Radius = 3.0f;
         float pd = Vector3.Distance(_player.Position, pos);
@@ -663,6 +669,7 @@ public partial class Game
     {
         if (_player.Ammo <= 0) return;
         _player.Ammo--;
+        _audio.Play(SoundId.Gunshot);
         _gunRecoil = 1f;
         _bullets.Add(new Bullet {
             Pos  = _player.EyePos + _player.Forward * 0.6f,
@@ -680,6 +687,7 @@ public partial class Game
         float cd  = wid == 247 ? 0.3f : wid == 248 ? 0.35f : wid == 252 ? 0.4f : wid == 254 ? 0.5f : 0.6f;
         _meleeCooldown = cd;
         _meleeSwing    = 1f;
+        _audio.Play(SoundId.Melee);
 
         Vector3 fwd2D = new(_player.Forward.X, 0, _player.Forward.Z);
         if (fwd2D.LengthSquared() > 0) fwd2D = Vector3.Normalize(fwd2D);

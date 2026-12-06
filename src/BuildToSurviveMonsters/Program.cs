@@ -15,4 +15,5 @@ while (!WindowShouldClose() && !game.ShouldQuit)
     game.Draw();
 }
 
+game.Shutdown();
 CloseWindow();
