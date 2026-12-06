@@ -81,15 +81,17 @@ flowchart LR
 | `DayNightCycle` | A small state machine (Day → Warning → Night) that raises C# events when the phase changes. |
 | `WaveSpawner` | Listens for those events: it spawns each night's wave from a formula that adds zombie types as the nights go on, and clears them at dawn. Neither class knows about rendering. |
 | `Zombie`, `Player` | Movement, collision against the voxel grid, and per-type stats that scale with the night number. |
-| `Game` | Ties it together: input, combat, crafting, inventory, HUD and menus. |
+| `Inventory`, `Crafting`, `ChestStorage` | Item counts, the 22 recipes and their rules, and chest contents. Plain C#, unit-tested. |
+| `ChunkMesher`, `ChunkRenderer` | Turn each 16×16×16 chunk into one GPU mesh with only the visible faces, and rebuild a chunk only when one of its blocks changes. |
+| `Game` | Ties it together: input, combat and the main loop, with its drawing split across `Game.Hud.cs`, `Game.Menus.cs` and `Game.WorldEffects.cs`. |
 
 ### Tests
 
-`tests/BuildToSurviveMonsters.Tests` has 32 xUnit tests for the logic that doesn't need a window: voxel storage and bounds, raycast hits and face normals, seeded world generation, the day/night state machine, and the wave formula (for example, night 6 must spawn exactly 30 zombies with 3 armoured, 3 crawlers, 2 poison, 2 boomers, a boss and a shaman). GitHub Actions builds with warnings treated as errors and runs the tests on Linux and Windows for every push and pull request.
+`tests/BuildToSurviveMonsters.Tests` has 63 xUnit tests for the logic that doesn't need a window: voxel storage and bounds, raycast hits and face normals, chunk meshing, seeded world generation, inventory, crafting and chests, the day/night state machine, and the wave formula (for example, night 6 must spawn exactly 30 zombies with 3 armoured, 3 crawlers, 2 poison, 2 boomers, a boss and a shaman). GitHub Actions builds with warnings treated as errors and runs the tests on Linux and Windows for every push and pull request.
 
 ### What I'd do next
 
-`Game.cs` is about 2,100 lines and does too much. The next step is to pull crafting, inventory and the HUD into their own classes so they can be tested like the world and wave logic.
+See the [roadmap issues](https://github.com/devbasilmartin/BuildToSurviveMonsters/issues?q=is%3Aopen+label%3Aroadmap). The next step in code quality is moving combat (bullets, melee, explosives, turrets) out of `Game` so it can be tested like crafting and the wave logic.
 
 ## Development
 

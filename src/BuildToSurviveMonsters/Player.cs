@@ -20,7 +20,7 @@ public class Player
     public bool IsGunSelected => HotbarBlocks[SelectedSlot].blockId == 255;
 
     // Resources collected: blockId → count
-    public Dictionary<byte, int> Inventory = new();
+    public Inventory Inventory = new();
 
     // Mining progress: voxel → remaining HP
     readonly Dictionary<Vector3Int, int> _mineHP = new();
@@ -45,8 +45,8 @@ public class Player
         _world   = world;
         Position = startPos;
 
-        Inventory[2] = 10; // stone
-        Inventory[3] = 10; // wood
+        Inventory.Add(2, 10); // stone
+        Inventory.Add(3, 10); // wood
         Ammo = 30;
         HotbarBlocks[0] = (255, 0); // slot 0 = gun
         HotbarBlocks[1] = (5,   0); // slot 1 = stone wall
@@ -216,9 +216,8 @@ public class Player
                     // Add drops to inventory
                     if (def.DropId != 0)
                     {
-                        int amount = new Random().Next(def.DropMin, def.DropMax + 1);
-                        Inventory.TryGetValue((byte)def.DropId, out int cur);
-                        Inventory[(byte)def.DropId] = cur + amount;
+                        int amount = Random.Shared.Next(def.DropMin, def.DropMax + 1);
+                        Inventory.Add((byte)def.DropId, amount);
                     }
                 }
                 else
@@ -261,10 +260,8 @@ public class Player
                                         : slot.blockId == 20 ? 3
                                         : slot.blockId == 21 ? 4         // chest costs 4 wood
                                         : 2;
-                            Inventory.TryGetValue(costId, out int have);
-                            if (have >= cost)
+                            if (Inventory.TryTake(costId, cost))
                             {
-                                Inventory[costId] = have - cost;
                                 _world.SetVoxel(pv.X, pv.Y, pv.Z, slot.blockId);
                                 BlocksPlaced++;
                             }
