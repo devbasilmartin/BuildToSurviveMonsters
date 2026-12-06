@@ -35,8 +35,21 @@ public class Player
     const float Height       = 1.8f;
     const float EyeHeight    = 1.6f;
 
+    const float StepHeight   = 1f;     // auto-climb ledges up to one block
+    const float CoyoteTime   = 0.1f;   // can still jump this long after walking off an edge
+    const float JumpBuffer   = 0.1f;   // a jump pressed this long before landing still counts
+    const float MaxFallSpeed = 40f;
+    const float MaxSubstep   = 0.4f;   // longest move between two collision checks
+    const float Skin         = 0.001f; // gap kept between the player and a block face
+
     float _velY;
     bool  _grounded;
+    float _coyoteTimer;
+    float _jumpBufferTimer;
+    float _eyeOffset;                  // < 0 right after a step-up, eases back to 0
+
+    public bool  Grounded  => _grounded;
+    public float VelocityY => _velY;
 
     readonly VoxelWorld _world;
 
@@ -59,7 +72,7 @@ public class Player
         HotbarBlocks[8] = (21,  0); // slot 8 = chest
     }
 
-    public Vector3 EyePos => Position + new Vector3(0, EyeHeight, 0);
+    public Vector3 EyePos => Position + new Vector3(0, EyeHeight + _eyeOffset, 0);
 
     // Camera direction from yaw/pitch
     public Vector3 Forward
@@ -122,56 +135,97 @@ public class Player
             Stamina = Math.Min(StaminaMax, Stamina + StaminaRegen * dt);
         }
 
-        // Horizontal
         float effectiveSpeed = (MoveSpeed + SpeedBonus) * (_sprinting ? 1.8f : 1f) * SlowFactor;
-        Vector3 hDelta = move * effectiveSpeed * dt;
-        MoveAndCollide(ref hDelta, dt, horizontal: true);
-        Position.X += hDelta.X;
-        Position.Z += hDelta.Z;
+        Move(move, effectiveSpeed, IsKeyPressed(KeyboardKey.Space), dt);
+    }
+
+    // Movement maths with no input reading, so tests can drive it.
+    // wishDir is a horizontal unit vector (or zero); speed is in blocks per second.
+    public void Move(Vector3 wishDir, float speed, bool jumpPressed, float dt)
+    {
+        // Jump forgiveness: remember a recent press and a recent time on the ground.
+        _coyoteTimer     = _grounded   ? CoyoteTime : _coyoteTimer - dt;
+        _jumpBufferTimer = jumpPressed ? JumpBuffer : _jumpBufferTimer - dt;
+        if (_jumpBufferTimer > 0 && _coyoteTimer > 0)
+        {
+            _velY = JumpSpeed;
+            _jumpBufferTimer = _coyoteTimer = 0;
+            _grounded = false;
+        }
+
+        // Horizontal: X then Z, so pushing diagonally into a wall slides along it.
+        MoveAxis(0, wishDir.X * speed * dt);
+        MoveAxis(2, wishDir.Z * speed * dt);
 
         // Vertical
-        if (_grounded && IsKeyPressed(KeyboardKey.Space))
-            _velY = JumpSpeed;
-
-        _velY += Gravity * dt;
+        _velY = Math.Max(_velY + Gravity * dt, -MaxFallSpeed);
+        bool wasFalling = _velY < 0;
         _grounded = false;
-        var vDelta = new Vector3(0, _velY * dt, 0);
-        MoveAndCollide(ref vDelta, dt, horizontal: false);
-        Position.Y += vDelta.Y;
+        if (!MoveAxis(1, _velY * dt))
+        {
+            _grounded = wasFalling;   // landed (or standing); otherwise hit a ceiling
+            _velY = 0;
+        }
+
+        // After a step-up the body is a block higher at once; let the camera follow smoothly.
+        _eyeOffset *= MathF.Exp(-15f * dt);
+        if (MathF.Abs(_eyeOffset) < 0.001f) _eyeOffset = 0;
     }
 
-    void MoveAndCollide(ref Vector3 delta, float dt, bool horizontal)
+    // Moves along one axis (0 = X, 1 = Y, 2 = Z) in short steps.
+    // Returns false if a block stopped the move; the player is then flush against it.
+    bool MoveAxis(int axis, float d)
     {
-        // Try to move; walk back out of any solid voxels we entered
-        if (horizontal)
+        while (d != 0)
         {
-            // test X and Z separately
-            float nx = Position.X + delta.X;
-            if (OverlapsVoxels(nx, Position.Y, Position.Z))
-                delta.X = 0;
-
-            float nz = Position.Z + delta.Z;
-            if (OverlapsVoxels(Position.X + delta.X, Position.Y, nz))
-                delta.Z = 0;
+            float step = Math.Clamp(d, -MaxSubstep, MaxSubstep);
+            d -= step;
+            if (!MoveAxisOnce(axis, step)) return false;
         }
-        else
+        return true;
+    }
+
+    bool MoveAxisOnce(int axis, float d)
+    {
+        Vector3 target = Position + Axis(axis) * d;
+        if (!OverlapsVoxels(target)) { Position = target; return true; }
+
+        // Walking into a low ledge: climb it if there is head room above both spots.
+        if (axis != 1 && _grounded)
         {
-            float ny = Position.Y + delta.Y;
-            if (OverlapsVoxels(Position.X, ny, Position.Z))
+            Vector3 lift = new(0, StepHeight, 0);
+            if (!OverlapsVoxels(Position + lift) && !OverlapsVoxels(target + lift))
             {
-                if (delta.Y < 0) _grounded = true;
-                delta.Y = 0;
-                _velY   = 0;
+                Position   = target + lift;
+                _eyeOffset -= StepHeight;
+                return true;
             }
         }
+
+        // Blocked: move right up to the block face instead of stopping short.
+        float p = Component(Position, axis);
+        float lo = axis == 1 ? 0f : Width / 2f;            // body extent below / behind the position
+        float hi = axis == 1 ? Height : Width / 2f;        // and above / in front of it
+        float flush = d > 0
+            ? MathF.Floor(p + d + hi) - hi - Skin
+            : MathF.Floor(p + d - lo) + 1f + lo + Skin;
+        flush = d > 0 ? Math.Clamp(flush, p, p + d) : Math.Clamp(flush, p + d, p);   // never backwards
+        Vector3 snapped = Position + Axis(axis) * (flush - p);
+        if (!OverlapsVoxels(snapped)) Position = snapped;
+        return false;
     }
+
+    static Vector3 Axis(int axis) => axis == 0 ? Vector3.UnitX : axis == 1 ? Vector3.UnitY : Vector3.UnitZ;
+    static float Component(Vector3 v, int axis) => axis == 0 ? v.X : axis == 1 ? v.Y : v.Z;
+
+    bool OverlapsVoxels(Vector3 p) => OverlapsVoxels(p.X, p.Y, p.Z);
 
     // Returns true if the player AABB at (x,y,z) overlaps any solid voxel
     bool OverlapsVoxels(float px, float py, float pz)
     {
         const float hw = Width / 2f;
         int x0 = (int)MathF.Floor(px - hw),     x1 = (int)MathF.Floor(px + hw);
-        int y0 = (int)MathF.Floor(py),           y1 = (int)MathF.Floor(py + Height - 0.01f);
+        int y0 = (int)MathF.Floor(py),           y1 = (int)MathF.Floor(py + Height - Skin / 2f);
         int z0 = (int)MathF.Floor(pz - hw),     z1 = (int)MathF.Floor(pz + hw);
 
         for (int x = x0; x <= x1; x++)
@@ -345,5 +399,6 @@ public class Player
         Invincible = true;
         _velY      = 0;
         _grounded  = false;
+        _eyeOffset = _coyoteTimer = _jumpBufferTimer = 0;
     }
 }
